@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Open Shops Nearby — OpenStreetMap Finder</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  >
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div>
+          <h1>Open Shops Nearby</h1>
+          <p class="subtitle">Live OpenStreetMap data &middot; Click anywhere on the map or search an area</p>
+        </div>
+        <button
+          type="button"
+          id="theme-toggle"
+          class="icon-btn"
+          aria-label="Toggle dark mode"
+          title="Toggle dark mode"
+        >
+          <span id="theme-icon" aria-hidden="true">🌙</span>
+        </button>
+      </div>
+
+      <form id="location-form" class="toolbar" autocomplete="off">
+        <div class="location-group">
+          <label for="location-input" class="sr-only">Address, neighborhood, city, or coordinates</label>
+          <input
+            type="text"
+            id="location-input"
+            placeholder="Enter address, city, or lat, lon (e.g. -34.6037, -58.3816)"
+          >
+          <button type="submit" id="search-area-btn" class="btn-primary">Find Shops</button>
+          <button type="button" id="geolocate-btn" class="btn-secondary">Use My Location</button>
+        </div>
+
+        <div class="filters-row">
+          <label class="field">
+            <span>Radius</span>
+            <select id="radius-select">
+              <option value="500">500 m</option>
+              <option value="1000" selected>1 km</option>
+              <option value="2000">2 km</option>
+              <option value="5000">5 km</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Category</span>
+            <select id="category-select">
+              <option value="all" selected>All Shops &amp; Services</option>
+              <option value="food">Supermarkets &amp; Food</option>
+              <option value="dining">Cafes &amp; Restaurants</option>
+              <option value="health">Pharmacies &amp; Health</option>
+              <option value="retail">Retail &amp; Clothing</option>
+              <option value="services">Services &amp; Banks</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Status</span>
+            <select id="status-filter">
+              <option value="open" selected>Open now</option>
+              <option value="known">Open or closed (known hours)</option>
+              <option value="all">All nearby</option>
+            </select>
+          </label>
+
+          <label class="field search-field">
+            <span class="sr-only">Filter results by name or type</span>
+            <input type="search" id="name-filter" placeholder="Filter by name or type...">
+          </label>
+        </div>
+      </form>
+    </header>
+
+    <div id="status-banner" class="status-banner" role="status" aria-live="polite">
+      Choose a location or click <strong>Use My Location</strong> to search nearby shops.
+    </div>
+
+    <main class="workspace">
+      <section class="results-pane" aria-label="Shop results">
+        <div class="results-header">
+          <span id="results-summary">0 shops shown</span>
+          <span id="current-time-label" class="muted"></span>
+        </div>
+        <ul id="shop-list" class="shop-list"></ul>
+        <div id="empty-state" class="empty-state" hidden>
+          <p class="empty-title">No matching shops found</p>
+          <p class="empty-hint">
+            Try switching Status to <strong>All nearby</strong> (some OpenStreetMap shops lack opening hours), increasing the radius, or searching another area.
+          </p>
+        </div>
+      </section>
+
+      <section class="map-pane" aria-label="Interactive map">
+        <div id="map" class="map-container"></div>
+        <div id="map-fallback" class="map-fallback" hidden>
+          Map tiles unavailable offline. You can still search by address, coordinates, or GPS and browse the list.
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="opening-hours.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
