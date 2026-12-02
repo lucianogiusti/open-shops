@@ -18,7 +18,7 @@
       <div class="brand">
         <div>
           <h1>Open Shops Nearby</h1>
-          <p class="subtitle">Live OpenStreetMap data &middot; Click anywhere on the map or search an area</p>
+          <p class="subtitle">OpenStreetMap &amp; TomTom Search &middot; Click anywhere on the map or search an area</p>
         </div>
         <button
           type="button"
@@ -75,10 +75,36 @@
             </select>
           </label>
 
+          <label class="field">
+            <span>Source</span>
+            <select id="provider-select">
+              <option value="osm" selected>OpenStreetMap (Free)</option>
+              <option value="tomtom">TomTom Search API</option>
+            </select>
+          </label>
+
           <label class="field search-field">
             <span class="sr-only">Filter results by name or type</span>
             <input type="search" id="name-filter" placeholder="Filter by name or type...">
           </label>
+        </div>
+
+        <div id="tomtom-config" class="provider-config" hidden>
+          <label class="field key-field">
+            <span>TomTom API Key</span>
+            <input
+              type="password"
+              id="tomtom-key-input"
+              placeholder="Paste your TomTom Search API key"
+              autocomplete="off"
+            >
+          </label>
+          <button type="button" id="save-tomtom-key" class="btn-secondary btn-small">Save Key</button>
+          <button type="button" id="clear-tomtom-key" class="btn-secondary btn-small">Clear</button>
+          <span class="provider-hint">
+            Stored locally in your browser &middot;
+            <a href="https://developer.tomtom.com/" target="_blank" rel="noopener noreferrer">Get a free key</a>
+          </span>
         </div>
       </form>
     </header>

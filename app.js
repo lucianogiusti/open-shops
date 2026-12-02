@@ -2,11 +2,24 @@
   "use strict";
 
   const THEME_KEY = "open_shops_theme_v1";
+  const PROVIDER_KEY = "open_shops_provider_v1";
+  const TOMTOM_KEY_STORAGE = "open_shops_tomtom_key_v1";
   const OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
   ];
   const NOMINATIM_ENDPOINT = "https://nominatim.openstreetmap.org/search";
+  const TOMTOM_NEARBY_ENDPOINT = "https://api.tomtom.com/search/2/nearbySearch/.json";
+  const TOMTOM_GEOCODE_ENDPOINT = "https://api.tomtom.com/search/2/geocode";
+
+  const TOMTOM_CATEGORY_SETS = {
+    all: "9361,7315,9376,7326,7328,7332",
+    food: "7332,9361",
+    dining: "7315,9376",
+    health: "7326",
+    retail: "9361,7373",
+    services: "7328",
+  };
 
   const CATEGORY_CLAUSES = {
     all: (around) => [
@@ -54,6 +67,11 @@
     radiusSelect: document.getElementById("radius-select"),
     categorySelect: document.getElementById("category-select"),
     statusFilter: document.getElementById("status-filter"),
+    providerSelect: document.getElementById("provider-select"),
+    tomtomConfig: document.getElementById("tomtom-config"),
+    tomtomKeyInput: document.getElementById("tomtom-key-input"),
+    saveTomtomKeyBtn: document.getElementById("save-tomtom-key"),
+    clearTomtomKeyBtn: document.getElementById("clear-tomtom-key"),
     nameFilter: document.getElementById("name-filter"),
     statusBanner: document.getElementById("status-banner"),
     resultsSummary: document.getElementById("results-summary"),
@@ -303,7 +321,71 @@ out center tags;
     throw lastError || new Error("Overpass API failed");
   }
 
+  function getTomTomKey() {
+    const fromInput = el.tomtomKeyInput.value.trim();
+    if (fromInput) return fromInput;
+    try {
+      return localStorage.getItem(TOMTOM_KEY_STORAGE) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function syncProviderUi() {
+    const isTomTom = el.providerSelect.value === "tomtom";
+    el.tomtomConfig.hidden = !isTomTom;
+  }
+
+  async function fetchTomTomNearby(lat, lon, radiusMeters, categoryKey, apiKey, signal) {
+    const params = new URLSearchParams({
+      key: apiKey,
+      lat: String(lat),
+      lon: String(lon),
+      radius: String(radiusMeters),
+      limit: "100",
+      openingHours: "nextSevenDays",
+      timeZone: "iana",
+    });
+
+    const categorySet = TOMTOM_CATEGORY_SETS[categoryKey] || TOMTOM_CATEGORY_SETS.all;
+    if (categorySet) {
+      params.set("categorySet", categorySet);
+    }
+
+    const response = await fetch(`${TOMTOM_NEARBY_ENDPOINT}?${params.toString()}`, {
+      signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("Invalid or unauthorized TomTom API key");
+    }
+    if (!response.ok) {
+      throw new Error(`TomTom returned HTTP ${response.status}`);
+    }
+    return response.json();
+  }
+
   async function geocodeAddress(query, signal) {
+    if (el.providerSelect.value === "tomtom") {
+      const apiKey = getTomTomKey();
+      if (apiKey) {
+        const params = new URLSearchParams({ key: apiKey, limit: "1" });
+        const url = `${TOMTOM_GEOCODE_ENDPOINT}/${encodeURIComponent(query)}.json?${params.toString()}`;
+        const response = await fetch(url, { signal });
+        if (response.ok) {
+          const data = await response.json();
+          const top = Array.isArray(data.results) ? data.results[0] : null;
+          if (top && top.position) {
+            return {
+              lat: Number(top.position.lat),
+              lon: Number(top.position.lon),
+              label: top.address?.freeformAddress || query,
+            };
+          }
+          return null;
+        }
+      }
+    }
+
     const url = `${NOMINATIM_ENDPOINT}?format=jsonv2&limit=1&q=${encodeURIComponent(
       query
     )}`;
@@ -324,6 +406,49 @@ out center tags;
       lon: Number(top.lon),
       label: top.display_name || query,
     };
+  }
+
+  function normalizeTomTomPlaces(results, originLat, originLon) {
+    const now = new Date();
+    const places = [];
+
+    for (const item of results) {
+      const lat = item.position?.lat;
+      const lon = item.position?.lon;
+      if (typeof lat !== "number" || typeof lon !== "number") continue;
+
+      const poi = item.poi || {};
+      const rawCat =
+        Array.isArray(poi.categories) && poi.categories.length > 0
+          ? poi.categories[0]
+          : "shop";
+      const category = rawCat.replace(/\b\w/g, (c) => c.toUpperCase());
+      const hoursEval = window.OpeningHoursParser.evaluateTomTomOpeningHours(
+        poi.openingHours,
+        poi.timeZone?.ianaId,
+        now
+      );
+
+      places.push({
+        id: `tt:${item.id || `${lat},${lon}`}`,
+        name: poi.name || `${category} (unnamed)`,
+        category,
+        lat,
+        lon,
+        distance:
+          typeof item.dist === "number"
+            ? item.dist
+            : haversineMeters(originLat, originLon, lat, lon),
+        address: item.address?.freeformAddress || "",
+        phone: poi.phone || "",
+        website: sanitizeHttpUrl(poi.url || ""),
+        openingRaw: hoursEval.summary,
+        status: hoursEval.status,
+        statusLabel: hoursEval.label,
+      });
+    }
+
+    return places;
   }
 
   function normalizePlaces(elements, originLat, originLon) {
@@ -568,6 +693,18 @@ out center tags;
   }
 
   async function searchAround(lat, lon, label) {
+    const provider = el.providerSelect.value || "osm";
+    const apiKey = provider === "tomtom" ? getTomTomKey() : "";
+
+    if (provider === "tomtom" && !apiKey) {
+      state.center = { lat, lon, label };
+      updateMapCenter(lat, lon, Number(el.radiusSelect.value) || 1000);
+      syncProviderUi();
+      setBanner("Paste your TomTom API key and click Save Key to search with TomTom.", true);
+      el.tomtomKeyInput.focus();
+      return;
+    }
+
     if (state.activeAbort) {
       state.activeAbort.abort();
     }
@@ -581,25 +718,38 @@ out center tags;
     state.selectedId = null;
     updateMapCenter(lat, lon, radiusMeters);
 
+    const providerLabel = provider === "tomtom" ? "TomTom" : "OpenStreetMap";
     setLoading(true);
-    setBanner(`Searching within ${formatDistance(radiusMeters)} of ${label}...`);
+    setBanner(`Searching ${providerLabel} within ${formatDistance(radiusMeters)} of ${label}...`);
 
     try {
-      const query = buildOverpassQuery(lat, lon, radiusMeters, categoryKey);
-      const data = await fetchOverpass(query, controller.signal);
-      state.places = normalizePlaces(data.elements || [], lat, lon);
+      if (provider === "tomtom") {
+        const data = await fetchTomTomNearby(
+          lat,
+          lon,
+          radiusMeters,
+          categoryKey,
+          apiKey,
+          controller.signal
+        );
+        state.places = normalizeTomTomPlaces(data.results || [], lat, lon);
+      } else {
+        const query = buildOverpassQuery(lat, lon, radiusMeters, categoryKey);
+        const data = await fetchOverpass(query, controller.signal);
+        state.places = normalizePlaces(data.elements || [], lat, lon);
+      }
       render();
 
       const openCount = state.places.filter((p) => p.status === "open").length;
       setBanner(
-        `Found ${state.places.length} nearby places (${openCount} confirmed open now) around ${label}.`
+        `[${providerLabel}] Found ${state.places.length} nearby places (${openCount} confirmed open now) around ${label}.`
       );
     } catch (err) {
       if (err.name === "AbortError") return;
       state.places = [];
       render();
       setBanner(
-        `Could not load OpenStreetMap shops (${err.message}). Please try again in a moment.`,
+        `Could not load ${providerLabel} shops (${err.message}). Please try again.`,
         true
       );
     } finally {
@@ -686,11 +836,72 @@ out center tags;
 
   function init() {
     applyTheme(loadTheme());
+
+    try {
+      const savedProvider = localStorage.getItem(PROVIDER_KEY);
+      if (savedProvider === "tomtom" || savedProvider === "osm") {
+        el.providerSelect.value = savedProvider;
+      }
+      const savedKey = localStorage.getItem(TOMTOM_KEY_STORAGE);
+      if (savedKey) {
+        el.tomtomKeyInput.value = savedKey;
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    syncProviderUi();
+
     initMap();
 
     el.themeToggle.addEventListener("click", toggleTheme);
     el.form.addEventListener("submit", handleFormSubmit);
     el.geolocateBtn.addEventListener("click", handleGeolocate);
+
+    el.providerSelect.addEventListener("change", () => {
+      const provider = el.providerSelect.value;
+      try {
+        localStorage.setItem(PROVIDER_KEY, provider);
+      } catch {
+        // Ignore storage errors.
+      }
+      syncProviderUi();
+      if (provider === "tomtom" && !getTomTomKey()) {
+        setBanner("Paste your TomTom API key and click Save Key to search with TomTom.");
+        el.tomtomKeyInput.focus();
+        return;
+      }
+      if (state.center) {
+        searchAround(state.center.lat, state.center.lon, state.center.label);
+      }
+    });
+
+    el.saveTomtomKeyBtn.addEventListener("click", () => {
+      const key = el.tomtomKeyInput.value.trim();
+      if (!key) {
+        setBanner("Enter a TomTom API key before saving.", true);
+        el.tomtomKeyInput.focus();
+        return;
+      }
+      try {
+        localStorage.setItem(TOMTOM_KEY_STORAGE, key);
+      } catch {
+        // Ignore storage errors.
+      }
+      setBanner("TomTom API key saved locally.");
+      if (state.center && el.providerSelect.value === "tomtom") {
+        searchAround(state.center.lat, state.center.lon, state.center.label);
+      }
+    });
+
+    el.clearTomtomKeyBtn.addEventListener("click", () => {
+      el.tomtomKeyInput.value = "";
+      try {
+        localStorage.removeItem(TOMTOM_KEY_STORAGE);
+      } catch {
+        // Ignore storage errors.
+      }
+      setBanner("TomTom API key cleared.");
+    });
 
     el.radiusSelect.addEventListener("change", () => {
       if (state.center) {

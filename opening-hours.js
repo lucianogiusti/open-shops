@@ -193,7 +193,96 @@
     return { status: "closed", label: "Closed today" };
   }
 
+  function pad2(num) {
+    return String(num).padStart(2, "0");
+  }
+
+  function getNowPartsInTimeZone(ianaTimeZone, date) {
+    if (ianaTimeZone && typeof Intl !== "undefined" && Intl.DateTimeFormat) {
+      try {
+        const formatter = new Intl.DateTimeFormat("en-US", {
+          timeZone: ianaTimeZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hourCycle: "h23",
+        });
+        const parts = Object.fromEntries(
+          formatter.formatToParts(date).map((part) => [part.type, part.value])
+        );
+        return {
+          date: `${parts.year}-${parts.month}-${parts.day}`,
+          key: `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`,
+        };
+      } catch {
+        // Fall back to local browser clock if the IANA timezone ID is invalid.
+      }
+    }
+
+    const y = date.getFullYear();
+    const m = pad2(date.getMonth() + 1);
+    const d = pad2(date.getDate());
+    const hh = pad2(date.getHours());
+    const mm = pad2(date.getMinutes());
+    return {
+      date: `${y}-${m}-${d}`,
+      key: `${y}-${m}-${d} ${hh}:${mm}`,
+    };
+  }
+
+  /**
+   * Evaluates a TomTom `openingHours` object (`mode: 'nextSevenDays'`).
+   * Returns `{ status: 'open' | 'closed' | 'unknown', label: string, summary: string }`.
+   */
+  function evaluateTomTomOpeningHours(openingHours, ianaTimeZone, date = new Date()) {
+    const ranges = openingHours && Array.isArray(openingHours.timeRanges)
+      ? openingHours.timeRanges
+      : null;
+
+    if (!ranges || ranges.length === 0) {
+      return { status: "unknown", label: "Hours unknown", summary: "" };
+    }
+
+    const now = getNowPartsInTimeZone(ianaTimeZone, date);
+    let isOpen = false;
+    const todaySlots = [];
+
+    for (const range of ranges) {
+      const s = range.startTime;
+      const e = range.endTime;
+      if (!s || !e || !s.date || !e.date) continue;
+
+      const startHm = `${pad2(s.hour)}:${pad2(s.minute)}`;
+      const endHm = `${pad2(e.hour)}:${pad2(e.minute)}`;
+      const startKey = `${s.date} ${startHm}`;
+      const endKey = `${e.date} ${endHm}`;
+
+      if (now.key >= startKey && now.key < endKey) {
+        isOpen = true;
+      }
+
+      if (s.date === now.date) {
+        todaySlots.push(`${startHm}-${endHm}`);
+      }
+    }
+
+    const summary = todaySlots.length > 0
+      ? `Today: ${todaySlots.join(", ")}`
+      : "Closed today";
+
+    return isOpen
+      ? { status: "open", label: "Open now", summary }
+      : {
+          status: "closed",
+          label: todaySlots.length > 0 ? "Closed now" : "Closed today",
+          summary,
+        };
+  }
+
   global.OpeningHoursParser = {
     evaluateOpeningHours,
+    evaluateTomTomOpeningHours,
   };
 })(window);

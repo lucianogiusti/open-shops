@@ -134,6 +134,7 @@ h1 {
 
 input[type="text"],
 input[type="search"],
+input[type="password"],
 select {
   font: inherit;
   color: var(--text);
@@ -219,6 +220,44 @@ button:disabled {
 
 .search-field input {
   width: 100%;
+}
+
+.provider-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border);
+}
+
+.key-field {
+  flex: 1;
+  min-width: 240px;
+}
+
+.key-field input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.btn-small {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.84rem;
+}
+
+.provider-hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.provider-hint a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.provider-hint a:hover {
+  text-decoration: underline;
 }
 
 .status-banner {
